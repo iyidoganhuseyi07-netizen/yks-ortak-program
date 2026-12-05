@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YKS Ortak Çalışma Programı</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- GİRİŞ / ODA KODU EKRANI -->
+  <div id="auth-overlay" class="auth-overlay">
+    <div class="auth-card">
+      <div class="auth-badge">ÖZEL ERİŞİM</div>
+      <h1>YKS Ortak Program</h1>
+      <p>Sadece ikinize özel oda şifresini girerek canlı çalışma programına bağlanın.</p>
+      <form id="auth-form">
+        <input type="password" id="room-code-input" placeholder="Ortak Oda Şifresi..." required autocomplete="off" />
+        <button type="submit" class="btn-primary">Odaya Bağlan</button>
+      </form>
+      <p id="auth-error" class="error-text hidden">Hatalı oda şifresi!</p>
+    </div>
+  </div>
+
+  <!-- ANA UYGULAMA -->
+  <div id="app-container" class="app-container hidden">
+    
+    <!-- ÜST BİLGİ VE ÖZET PANELİ -->
+    <header class="top-header">
+      <div class="header-left">
+        <div class="title-row">
+          <h1>Günlük Çalışma Programı</h1>
+          <span id="sync-status" class="status-pill local">● Yerel Mod</span>
+        </div>
+        <div class="date-row">
+          <span id="current-date-label">--</span>
+          <span class="separator">•</span>
+          <span class="reset-countdown">Sıfırlanmaya: <strong id="countdown-timer">--:--:--</strong></span>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">PLANLANAN TOPLAM</span>
+          <span id="total-planned-time" class="stat-value">0 sa 0 dk</span>
+        </div>
+        <div class="stat-box completed">
+          <span class="stat-label">TAMAMLANAN</span>
+          <span id="total-completed-time" class="stat-value">0 sa 0 dk</span>
+        </div>
+        <div class="stat-box progress-box">
+          <div class="progress-top">
+            <span class="stat-label">GÜNLÜK İLERLEME</span>
+            <span id="progress-percent" class="stat-value-sm">%0</span>
+          </div>
+          <div class="progress-bar-bg">
+            <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- DERS SEKMELERİ -->
+    <nav class="tabs-wrapper">
+      <div id="subject-tabs" class="subject-tabs">
+        <!-- JS ile dinamik dolacak -->
+      </div>
+      <div class="tabs-actions">
+        <button id="open-history-btn" class="btn-secondary" title="Geçmiş Günlerin İstatistikleri">📊 Geçmiş</button>
+        <button id="manual-reset-btn" class="btn-ghost" title="Günü Şimdi Sıfırla">↻ Sıfırla</button>
+        <button id="logout-btn" class="btn-ghost" title="Oturumu Kapat">Çıkış</button>
+      </div>
+    </nav>
+
+    <!-- GÖREV EKLEME ALANI -->
+    <section class="add-task-card">
+      <div class="active-subject-header">
+        <h2 id="active-subject-title">Matematik</h2>
+        <span id="subject-subtotal" class="subject-subtotal">Bu ders: 0 sa 0 dk</span>
+      </div>
+
+      <form id="add-task-form" class="task-form">
+        <div class="input-group url-group">
+          <input 
+            type="text" 
+            id="task-input" 
+            placeholder="Görev yazın (Örn: Türev Test 4) VEYA YouTube video linki yapıştırın..." 
+            required 
+          />
+          <button type="button" id="fetch-yt-btn" class="btn-yt" title="YouTube Başlık ve Süresini Çek">
+            ▶ YouTube Çek
+          </button>
+        </div>
+
+        <div class="input-group duration-group">
+          <input 
+            type="number" 
+            id="task-duration" 
+            placeholder="Süre (dk)" 
+            min="1" 
+            max="600" 
+            required 
+          />
+          <span class="unit-label">dk</span>
+        </div>
+
+        <button type="submit" class="btn-primary add-btn">+ Ekle</button>
+      </form>
+      <div id="yt-status-msg" class="yt-status hidden"></div>
+    </section>
+
+    <!-- GÖREV LİSTESİ -->
+    <main class="task-list-section">
+      <div id="task-list" class="task-list">
+        <!-- Görevler buraya eklenecek -->
+      </div>
+      <div id="empty-state" class="empty-state hidden">
+        <p>Bu ders için henüz görev eklenmedi. Yukarıdan konu veya YouTube videosu ekleyebilirsin.</p>
+      </div>
+    </main>
+
+    <!-- GÜN SONU ÖZET BANDI -->
+    <footer class="day-summary-footer">
+      <div class="footer-info">
+        <span>🌙 Her gece <strong>24.00</strong>'te (TSİ) günlük tikler otomatik sıfırlanır ve toplam süren geçmişe kaydedilir.</span>
+      </div>
+      <div class="footer-total">
+        Gün Sonu Toplam Çalışma: <strong id="footer-completed-hours">0.00 saat (0 sa 0 dk)</strong>
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- GEÇMİŞ İSTATİSTİKLER MODALI -->
+  <div id="history-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Geçmiş Günlerin Çalışma Özeti</h3>
+        <button id="close-history-btn" class="btn-close">✕</button>
+      </div>
+      <div id="history-list" class="history-list">
+        <!-- Geçmiş günler buraya gelecek -->
+      </div>
+    </div>
+  </div>
+
+  <!-- FIREBASE SDK (Compat Sürümü - Kolay Kurulum İçin) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
