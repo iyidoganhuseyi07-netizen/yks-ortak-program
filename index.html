@@ -65,17 +65,51 @@
 
     <!-- DERS SEKMELERİ -->
     <nav class="tabs-wrapper">
-      <div id="subject-tabs" class="subject-tabs">
-        <!-- JS ile dinamik dolacak -->
-      </div>
+      <div id="subject-tabs" class="subject-tabs"></div>
       <div class="tabs-actions">
         <button id="open-history-btn" class="btn-secondary" title="Geçmiş Günlerin İstatistikleri">📊 Geçmiş</button>
-        <button id="manual-reset-btn" class="btn-ghost" title="Günü Şimdi Sıfırla">↻ Sıfırla</button>
+        <button id="manual-reset-btn" class="btn-ghost" title="Günü Bitir ve Sıradaki Videolara Geç">↻ Günü Bitir / İlerle</button>
         <button id="logout-btn" class="btn-ghost" title="Oturumu Kapat">Çıkış</button>
       </div>
     </nav>
 
-    <!-- GÖREV EKLEME ALANI -->
+    <!-- OTOMATİK OYNATMA LİSTESİ (PLAYLIST) KAMP YÖNETİCİSİ -->
+    <section class="playlist-card">
+      <div class="playlist-header" id="playlist-toggle-header">
+        <div class="playlist-title-group">
+          <span class="yt-badge">AUTO PLAYLIST</span>
+          <h3 id="playlist-card-title">Matematik Oynatma Listesi Kampı</h3>
+        </div>
+        <span id="playlist-summary-pill" class="playlist-pill empty">Kamp Bağlı Değil</span>
+      </div>
+
+      <div id="playlist-body" class="playlist-body">
+        <form id="playlist-form" class="playlist-form">
+          <div class="pl-input-group pl-url">
+            <label for="pl-url-input">YouTube Oynatma Listesi (Playlist) Linki</label>
+            <input type="text" id="pl-url-input" placeholder="https://www.youtube.com/playlist?list=..." />
+          </div>
+          <div class="pl-input-group pl-num">
+            <label for="pl-start-index">Başlangıç Videosu</label>
+            <input type="number" id="pl-start-index" min="1" max="500" value="1" />
+          </div>
+          <div class="pl-input-group pl-num">
+            <label for="pl-daily-count">Günlük Video</label>
+            <input type="number" id="pl-daily-count" min="1" max="20" value="2" />
+          </div>
+          <div class="pl-actions">
+            <button type="submit" class="btn-primary">Kaydet & Bugünü Yükle</button>
+            <button type="button" id="pl-remove-btn" class="btn-ghost hidden">Kaldır</button>
+          </div>
+        </form>
+        <div id="pl-status-msg" class="yt-status hidden"></div>
+        <p class="pl-hint">
+          💡 Kampı bir kez kaydettiğinde sistem her gece <strong>24.00</strong>'te bitirdiği video sayısı kadar ilerleyip ertesi günün videolarını başlık ve süreleriyle otomatik ekler.
+        </p>
+      </div>
+    </section>
+
+    <!-- MANUEL / TEKLİ GÖREV EKLEME ALANI -->
     <section class="add-task-card">
       <div class="active-subject-header">
         <h2 id="active-subject-title">Matematik</h2>
@@ -87,7 +121,7 @@
           <input 
             type="text" 
             id="task-input" 
-            placeholder="Görev yazın (Örn: Türev Test 4) VEYA YouTube video linki yapıştırın..." 
+            placeholder="Ek görev yazın (Örn: 3D Soru Bankası Test 4) VEYA tekil YouTube video linki..." 
             required 
           />
           <button type="button" id="fetch-yt-btn" class="btn-yt" title="YouTube Başlık ve Süresini Çek">
@@ -114,18 +148,16 @@
 
     <!-- GÖREV LİSTESİ -->
     <main class="task-list-section">
-      <div id="task-list" class="task-list">
-        <!-- Görevler buraya eklenecek -->
-      </div>
+      <div id="task-list" class="task-list"></div>
       <div id="empty-state" class="empty-state hidden">
-        <p>Bu ders için henüz görev eklenmedi. Yukarıdan konu veya YouTube videosu ekleyebilirsin.</p>
+        <p>Bu ders için henüz görev eklenmedi. Yukarıdan otomatik oynatma listesi bağlayabilir veya manuel görev ekleyebilirsin.</p>
       </div>
     </main>
 
     <!-- GÜN SONU ÖZET BANDI -->
     <footer class="day-summary-footer">
       <div class="footer-info">
-        <span>🌙 Her gece <strong>24.00</strong>'te (TSİ) günlük tikler otomatik sıfırlanır ve toplam süren geçmişe kaydedilir.</span>
+        <span>🌙 Her gece <strong>24.00</strong>'te (TSİ) gün kapanır, süreler geçmişe kaydedilir ve bağlı oynatma listelerinden sıradaki videolar otomatik yüklenir.</span>
       </div>
       <div class="footer-total">
         Gün Sonu Toplam Çalışma: <strong id="footer-completed-hours">0.00 saat (0 sa 0 dk)</strong>
@@ -141,13 +173,11 @@
         <h3>Geçmiş Günlerin Çalışma Özeti</h3>
         <button id="close-history-btn" class="btn-close">✕</button>
       </div>
-      <div id="history-list" class="history-list">
-        <!-- Geçmiş günler buraya gelecek -->
-      </div>
+      <div id="history-list" class="history-list"></div>
     </div>
   </div>
 
-  <!-- FIREBASE SDK (Compat Sürümü - Kolay Kurulum İçin) -->
+  <!-- FIREBASE SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="app.js"></script>
