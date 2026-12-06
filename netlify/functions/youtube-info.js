@@ -1,5 +1,6 @@
 const HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
   "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+417"
 };
@@ -66,25 +67,33 @@ function extractBalancedJson(html, marker) {
   return null;
 }
 
-function findAllVideos(obj, results = []) {
-  if (!obj || typeof obj !== "object") return results;
+function scanTree(obj, videos = [], tokens = []) {
+  if (!obj || typeof obj !== "object") return;
   if (obj.playlistVideoRenderer && obj.playlistVideoRenderer.videoId) {
-    results.push(obj.playlistVideoRenderer);
-    return results;
+    videos.push(obj.playlistVideoRenderer);
+    return;
   }
   if (obj.playlistPanelVideoRenderer && obj.playlistPanelVideoRenderer.videoId) {
-    results.push(obj.playlistPanelVideoRenderer);
-    return results;
+    videos.push(obj.playlistPanelVideoRenderer);
+    return;
+  }
+  if (
+    obj.continuationItemRenderer &&
+    obj.continuationItemRenderer.continuationEndpoint &&
+    obj.continuationItemRenderer.continuationEndpoint.continuationCommand &&
+    obj.continuationItemRenderer.continuationEndpoint.continuationCommand.token
+  ) {
+    tokens.push(obj.continuationItemRenderer.continuationEndpoint.continuationCommand.token);
+    return;
   }
   if (Array.isArray(obj)) {
-    for (const item of obj) findAllVideos(item, results);
+    for (const item of obj) scanTree(item, videos, tokens);
   } else {
-    for (const key of Object.keys(obj)) findAllVideos(obj[key], results);
+    for (const key of Object.keys(obj)) scanTree(obj[key], videos, tokens);
   }
-  return results;
 }
 
-function parseRendererItem(r) {
+function parseItem(r) {
   const navIndex =
     r.navigationEndpoint &&
     r.navigationEndpoint.watchEndpoint &&
@@ -126,6 +135,7 @@ exports.handler = async function (event) {
     const listId = params.list.trim();
     const start = Math.max(1, parseInt(params.start || "1", 10));
     const count = Math.min(20, Math.max(1, parseInt(params.count || "2", 10)));
+    const neededCount = start - 1 + count;
 
     if (!/^[a-zA-Z0-9_-]+$/.test(listId)) {
       return { statusCode: 400, headers: jsonHeaders, body: JSON.stringify({ error: "Geçersiz Playlist ID" }) };
@@ -136,7 +146,15 @@ exports.handler = async function (event) {
       const pageRes = await fetch(playlistUrl, { headers: HEADERS });
       const html = await pageRes.text();
 
-      let initialVideos = [];
+      const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+      const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+      const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
+      const clientVersion = clientVerMatch ? clientVerMatch[1] : "2.20241201.00.00";
+
+      const allVideos = [];
+      const seen = new Set();
+      let tokens = [];
+
       const jsonStr =
         extractBalancedJson(html, "var ytInitialData =") ||
         extractBalancedJson(html, 'window["ytInitialData"] =');
@@ -144,19 +162,56 @@ exports.handler = async function (event) {
       if (jsonStr) {
         try {
           const parsed = JSON.parse(jsonStr);
-          const renderers = findAllVideos(parsed);
-          const seen = new Set();
-          for (const r of renderers) {
+          const rawVideos = [];
+          scanTree(parsed, rawVideos, tokens);
+          for (const r of rawVideos) {
             if (!r.videoId || seen.has(r.videoId)) continue;
             seen.add(r.videoId);
-            initialVideos.push(parseRendererItem(r));
+            allVideos.push(parseItem(r));
           }
         } catch (e) {}
       }
 
-      // 1. Katman: İlk 100 video içindeyse doğrudan sayfa listesinden al
-      if (initialVideos.length >= start) {
-        const videos = initialVideos.slice(start - 1, start - 1 + count).map((v, i) => ({
+      // 100 videodan uzun listeler için continuation sayfalarını takip et
+      let loops = 0;
+      while (allVideos.length < neededCount && tokens.length > 0 && apiKey && loops < 10) {
+        loops++;
+        const token = tokens.shift();
+        try {
+          const browseRes = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${apiKey}`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "User-Agent": HEADERS["User-Agent"],
+              "Accept-Language": HEADERS["Accept-Language"],
+              "X-YouTube-Client-Name": "1",
+              "X-YouTube-Client-Version": clientVersion
+            },
+            body: JSON.stringify({
+              context: {
+                client: { hl: "tr", gl: "TR", clientName: "WEB", clientVersion }
+              },
+              continuation: token
+            })
+          });
+          if (!browseRes.ok) break;
+          const browseJson = await browseRes.json();
+          const moreVideos = [];
+          const moreTokens = [];
+          scanTree(browseJson, moreVideos, moreTokens);
+          for (const r of moreVideos) {
+            if (!r.videoId || seen.has(r.videoId)) continue;
+            seen.add(r.videoId);
+            allVideos.push(parseItem(r));
+          }
+          if (moreTokens.length > 0) tokens.push(...moreTokens);
+        } catch (e) {
+          break;
+        }
+      }
+
+      if (allVideos.length >= start) {
+        const videos = allVideos.slice(start - 1, start - 1 + count).map((v, i) => ({
           index: start + i,
           videoId: v.videoId,
           title: v.title,
@@ -168,34 +223,22 @@ exports.handler = async function (event) {
           headers: jsonHeaders,
           body: JSON.stringify({
             listId,
-            totalAvailable: initialVideos.length,
+            totalAvailable: allVideos.length,
             videos
           })
         };
       }
 
-      // 2. Katman: 100. videodan sonrası veya eksik liste için youtubei/v1/next API
-      const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-      const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
-      const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
-      const clientVersion = clientVerMatch ? clientVerMatch[1] : "2.20241201.00.00";
-      const seedVideoId = initialVideos.length > 0 ? initialVideos[0].videoId : undefined;
-
-      let collected = [];
+      // Yedek katman: youtubei/v1/next
       if (apiKey) {
         const payload = {
           context: {
-            client: {
-              hl: "tr",
-              gl: "TR",
-              clientName: "WEB",
-              clientVersion: clientVersion
-            }
+            client: { hl: "tr", gl: "TR", clientName: "WEB", clientVersion }
           },
           playlistId: listId,
           index: start - 1
         };
-        if (seedVideoId) payload.videoId = seedVideoId;
+        if (allVideos.length > 0) payload.videoId = allVideos[0].videoId;
 
         const nextRes = await fetch(`https://www.youtube.com/youtubei/v1/next?key=${apiKey}`, {
           method: "POST",
@@ -211,40 +254,36 @@ exports.handler = async function (event) {
 
         if (nextRes.ok) {
           const nextJson = await nextRes.json();
-          const renderers = findAllVideos(nextJson);
-          const seen = new Set();
-          for (const r of renderers) {
-            if (!r.videoId || seen.has(r.videoId)) continue;
-            seen.add(r.videoId);
-            collected.push(parseRendererItem(r));
+          const panelRaw = [];
+          scanTree(nextJson, panelRaw, []);
+          const panelSeen = new Set();
+          const panelVideos = [];
+          for (const r of panelRaw) {
+            if (!r.videoId || panelSeen.has(r.videoId)) continue;
+            panelSeen.add(r.videoId);
+            panelVideos.push(parseItem(r));
           }
-        }
-      }
 
-      let videos = [];
-      if (collected.length > 0) {
-        const exactMatchIdx = collected.findIndex(v => v.realIndex === start);
-        if (exactMatchIdx !== -1) {
-          videos = collected.slice(exactMatchIdx, exactMatchIdx + count).map((v, i) => ({
-            index: start + i,
-            videoId: v.videoId,
-            title: v.title,
-            durationMinutes: v.durationMinutes
-          }));
-        } else if (collected.length >= start) {
-          videos = collected.slice(start - 1, start - 1 + count).map((v, i) => ({
-            index: start + i,
-            videoId: v.videoId,
-            title: v.title,
-            durationMinutes: v.durationMinutes
-          }));
-        } else {
-          videos = collected.slice(0, count).map((v, i) => ({
-            index: start + i,
-            videoId: v.videoId,
-            title: v.title,
-            durationMinutes: v.durationMinutes
-          }));
+          if (panelVideos.length > 0) {
+            const exactIdx = panelVideos.findIndex(v => v.realIndex === start);
+            const sliceFrom = exactIdx !== -1 ? exactIdx : 0;
+            const videos = panelVideos.slice(sliceFrom, sliceFrom + count).map((v, i) => ({
+              index: start + i,
+              videoId: v.videoId,
+              title: v.title,
+              durationMinutes: v.durationMinutes
+            }));
+
+            return {
+              statusCode: 200,
+              headers: jsonHeaders,
+              body: JSON.stringify({
+                listId,
+                totalAvailable: Math.max(allVideos.length, panelVideos.length),
+                videos
+              })
+            };
+          }
         }
       }
 
@@ -253,8 +292,8 @@ exports.handler = async function (event) {
         headers: jsonHeaders,
         body: JSON.stringify({
           listId,
-          totalAvailable: Math.max(initialVideos.length, collected.length),
-          videos
+          totalAvailable: allVideos.length,
+          videos: []
         })
       };
     } catch (err) {
