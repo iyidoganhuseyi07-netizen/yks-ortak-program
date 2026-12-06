@@ -106,7 +106,7 @@ body {
 
 /* CONTAINER */
 .app-container {
-  max-width: 1060px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 24px 16px 48px;
 }
@@ -122,7 +122,7 @@ body {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   padding: 20px 24px;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
 
 .title-row {
@@ -246,7 +246,7 @@ body {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 
@@ -307,6 +307,126 @@ body {
   gap: 8px;
 }
 
+/* PLAYLIST AUTO CAMP CARD */
+.playlist-card {
+  background: linear-gradient(145deg, #151c28 0%, #111620 100%);
+  border: 1px solid #2b384e;
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.playlist-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.playlist-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yt-badge {
+  background: rgba(255, 0, 51, 0.18);
+  color: #ff4d6d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 0, 51, 0.3);
+}
+
+.playlist-title-group h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.playlist-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+
+.playlist-pill.empty {
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+}
+
+.playlist-pill.active {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.playlist-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.playlist-form {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.pl-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pl-input-group label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.pl-input-group input {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  font-size: 13px;
+  outline: none;
+}
+
+.pl-input-group input:focus {
+  border-color: var(--accent-primary);
+}
+
+.pl-url {
+  flex: 1;
+  min-width: 240px;
+}
+
+.pl-num {
+  width: 130px;
+}
+
+.pl-num input {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.pl-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pl-hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 /* BUTTONS */
 button {
   font-family: inherit;
@@ -319,9 +439,9 @@ button {
   background: var(--accent-primary);
   color: #fff;
   font-weight: 600;
-  padding: 11px 18px;
+  padding: 10px 16px;
   border-radius: var(--radius-md);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .btn-primary:hover {
@@ -360,7 +480,7 @@ button {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 18px 20px;
   margin-bottom: 18px;
 }
 
@@ -368,7 +488,7 @@ button {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .active-subject-header h2 {
@@ -526,7 +646,7 @@ button {
 .task-content {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -542,6 +662,13 @@ button {
   color: var(--text-muted);
 }
 
+.task-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .yt-link-tag {
   display: inline-flex;
   align-items: center;
@@ -549,11 +676,18 @@ button {
   font-size: 12px;
   color: #ff6b81;
   text-decoration: none;
-  width: fit-content;
 }
 
 .yt-link-tag:hover {
   text-decoration: underline;
+}
+
+.auto-camp-tag {
+  font-size: 11px;
+  background: rgba(59, 130, 246, 0.14);
+  color: #60a5fa;
+  padding: 1px 7px;
+  border-radius: 4px;
 }
 
 .task-right {
@@ -691,16 +825,9 @@ button {
 }
 
 @media (max-width: 640px) {
-  .stats-grid {
-    width: 100%;
-  }
-  .stat-box {
-    flex: 1;
-  }
-  .duration-group {
-    flex: 1;
-  }
-  .add-btn {
-    flex: 1;
-  }
+  .stats-grid { width: 100%; }
+  .stat-box { flex: 1; }
+  .duration-group { flex: 1; }
+  .add-btn { flex: 1; }
+  .pl-num { flex: 1; }
 }
