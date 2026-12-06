@@ -1,7 +1,3 @@
-// =========================================================================
-// 1. AYARLAR & FIREBASE YAPILANDIRMASI
-// =========================================================================
-// Sadece ikinizin bileceği giriş şifresi (İsterseniz değiştirebilirsiniz):
 const ROOM_SECRET_CODE = "yks2027";
 
 const firebaseConfig = {
@@ -11,8 +7,7 @@ const firebaseConfig = {
   projectId: "mentorluk-874e0",
   storageBucket: "mentorluk-874e0.firebasestorage.app",
   messagingSenderId: "949921027194",
-  appId: "1:949921027194:web:6b8620d383c721f8e297c3",
-  measurementId: "G-65GB757VCF"
+  appId: "1:949921027194:web:6b8620d383c721f8e297c3"
 };
 
 const SUBJECTS = [
@@ -26,23 +21,17 @@ const SUBJECTS = [
   { id: "cografya", name: "Coğrafya" }
 ];
 
-// =========================================================================
-// 2. UYGULAMA DURUMU (STATE)
-// =========================================================================
 let activeSubject = SUBJECTS[0].id;
 let appData = {
   lastResetDate: getTurkeyDateString(),
   tasks: [],
   history: [],
-  playlists: {} // Her dersin otomatik oynatma listesi ayarı: { matematik: { listId, url, currentIndex, dailyCount } }
+  playlists: {}
 };
 let dbRef = null;
 let isFirebaseConnected = false;
 let isResetting = false;
 
-// =========================================================================
-// 3. TÜRKİYE SAATİ (UTC+3) VE GECE 24.00 OTOMATİK İLERLEME MANTIĞI
-// =========================================================================
 function getTurkeyNow() {
   const now = new Date();
   const utc = now.getTime() + now.getTimezoneOffset() * 60000;
@@ -58,12 +47,14 @@ function getTurkeyDateString() {
 }
 
 function formatReadableDate(dateStr) {
+  if (!dateStr || !dateStr.includes("-")) return dateStr || "--";
   const [y, m, d] = dateStr.split("-");
   const months = [
     "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
     "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
   ];
-  return `${parseInt(d, 10)} ${months[parseInt(m, 10) - 1]} ${y}`;
+  const monthName = months[parseInt(m, 10) - 1] || "";
+  return `${parseInt(d, 10)} ${monthName} ${y}`;
 }
 
 async function checkAndPerformMidnightReset(forceManual = false) {
@@ -78,7 +69,6 @@ async function checkAndPerformMidnightReset(forceManual = false) {
       const totalCompletedMins = completedTasks.reduce((sum, t) => sum + Number(t.duration || 0), 0);
       const totalPlannedMins = currentTasks.reduce((sum, t) => sum + Number(t.duration || 0), 0);
 
-      // 1. Önceki günün çalışma istatistiğini geçmişe kaydet
       if (currentTasks.length > 0) {
         const historyEntry = {
           date: appData.lastResetDate || todayStr,
@@ -90,7 +80,6 @@ async function checkAndPerformMidnightReset(forceManual = false) {
         appData.history = [historyEntry, ...(appData.history || [])].slice(0, 90);
       }
 
-      // 2. Bağlı oynatma listelerinde, sadece o gün BİTİRİLEN (tiklenen) video sayısı kadar sırayı ilerlet
       const playlists = appData.playlists || {};
       for (const subjId of Object.keys(playlists)) {
         const pl = playlists[subjId];
@@ -100,12 +89,9 @@ async function checkAndPerformMidnightReset(forceManual = false) {
           t => t.subject === subjId && t.isAutoPlaylist && t.done
         ).length;
 
-        // Eğer kullanıcı o gün kaç video bitirdiyse başlangıç indeksini o kadar ilerlet
-        // (Eğer hiç bitirmediyse aynı videolardan devam eder, yarıda kalmaz!)
         pl.currentIndex = Number(pl.currentIndex || 1) + completedPlaylistVideos;
       }
 
-      // 3. Günlük listeyi temizle ve yeni günün videolarını tüm bağlı kamp dersleri için otomatik çek
       appData.tasks = [];
       appData.lastResetDate = todayStr;
 
@@ -141,13 +127,24 @@ function updateCountdownTimer() {
   if (timerEl) timerEl.textContent = `${hrs}:${mins}:${secs}`;
 }
 
-// =========================================================================
-// 4. VERİ KAYDETME VE CANLI SENKRONİZASYON (FIREBASE + LOCALSTORAGE)
-// =========================================================================
 function initStorage() {
   const statusPill = document.getElementById("sync-status");
 
-  if (firebaseConfig.databaseURL && firebaseConfig.apiKey) {
+  const saved = localStorage.getItem("yks_program_data_v3");
+  if (saved) {
+    try {
+      const parsed = JSON.parse(saved);
+      appData = {
+        lastResetDate: parsed.lastResetDate || getTurkeyDateString(),
+        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+        history: Array.isArray(parsed.history) ? parsed.history : [],
+        playlists: parsed.playlists || {}
+      };
+    } catch (e) {}
+  }
+  renderAll();
+
+  if (typeof firebase !== "undefined" && firebaseConfig.databaseURL && firebaseConfig.apiKey) {
     try {
       if (!firebase.apps.length) {
         firebase.initializeApp(firebaseConfig);
@@ -156,53 +153,50 @@ function initStorage() {
       const safeRoomPath = "rooms/" + btoa(ROOM_SECRET_CODE).replace(/[^a-zA-Z0-9]/g, "");
       dbRef = db.ref(safeRoomPath);
 
-      dbRef.on("value", async (snapshot) => {
-        const val = snapshot.val();
-        if (val) {
-          appData = {
-            lastResetDate: val.lastResetDate || getTurkeyDateString(),
-            tasks: val.tasks ? Object.values(val.tasks) : [],
-            history: val.history ? Object.values(val.history) : [],
-            playlists: val.playlists || {}
-          };
-        }
-        isFirebaseConnected = true;
-        statusPill.textContent = "● Canlı Senkronize";
-        statusPill.className = "status-pill online";
+      dbRef.on(
+        "value",
+        async (snapshot) => {
+          const val = snapshot.val();
+          if (val) {
+            appData = {
+              lastResetDate: val.lastResetDate || getTurkeyDateString(),
+              tasks: val.tasks ? Object.values(val.tasks) : [],
+              history: val.history ? Object.values(val.history) : [],
+              playlists: val.playlists || {}
+            };
+          }
+          isFirebaseConnected = true;
+          statusPill.textContent = "● Canlı Senkronize";
+          statusPill.className = "status-pill online";
 
-        await checkAndPerformMidnightReset(false);
-        renderAll();
-      });
+          await checkAndPerformMidnightReset(false);
+          renderAll();
+        },
+        (error) => {
+          console.error("Firebase okuma izni hatası:", error);
+          statusPill.textContent = "● Yerel Mod (DB İzin Hatası)";
+          statusPill.className = "status-pill local";
+        }
+      );
       return;
     } catch (err) {
-      console.error("Firebase bağlantı hatası:", err);
+      console.error("Firebase başlatma hatası:", err);
     }
   }
 
-  const saved = localStorage.getItem("yks_program_data_v2");
-  if (saved) {
-    try {
-      appData = JSON.parse(saved);
-      if (!appData.playlists) appData.playlists = {};
-    } catch (e) {}
-  }
   statusPill.textContent = "● Yerel Mod";
   statusPill.className = "status-pill local";
   checkAndPerformMidnightReset(false).then(() => renderAll());
 }
 
 function saveData() {
-  localStorage.setItem("yks_program_data_v2", JSON.stringify(appData));
+  localStorage.setItem("yks_program_data_v3", JSON.stringify(appData));
   if (isFirebaseConnected && dbRef) {
-    dbRef.set(appData);
-  } else {
-    renderAll();
+    dbRef.set(appData).catch(err => console.error("Firebase yazma hatası:", err));
   }
+  renderAll();
 }
 
-// =========================================================================
-// 5. YOUTUBE PLAYLIST VE TEKİL VİDEO ÇEKME MOTORU
-// =========================================================================
 function extractPlaylistId(text) {
   const match = text.trim().match(/[?&]list=([a-zA-Z0-9_-]+)/);
   return match ? match[1] : null;
@@ -223,17 +217,20 @@ async function loadPlaylistBatchForSubject(subjId, listId, startIndex, count, sh
 
   try {
     const res = await fetch(`/.netlify/functions/youtube-info?list=${encodeURIComponent(listId)}&start=${startIndex}&count=${count}`);
-    if (!res.ok) throw new Error("Sunucu yanıt vermedi");
-
     const data = await res.json();
+
+    if (!res.ok || data.error) {
+      throw new Error(data.error || "Sunucu hatası");
+    }
+
     if (!data.videos || data.videos.length === 0) {
       if (subjId === activeSubject && statusEl) {
-        statusEl.textContent = "🎉 Tebrikler! Bu oynatma listesindeki tüm videolar tamamlandı veya belirtilen sırada video kalmadı.";
+        const totalInfo = data.totalAvailable ? ` (Listede toplam ${data.totalAvailable} video bulundu)` : "";
+        statusEl.textContent = `⚠️ Belirtilen sırada video bulunamadı${totalInfo}. Başlangıç numarasını kontrol edin.`;
       }
       return 0;
     }
 
-    // Aynı derse ait eski otomatik playlist görevlerini temizle (çift eklenmesini önlemek için)
     appData.tasks = (appData.tasks || []).filter(t => !(t.subject === subjId && t.isAutoPlaylist));
 
     const newTasks = data.videos.map((v, idx) => ({
@@ -250,14 +247,14 @@ async function loadPlaylistBatchForSubject(subjId, listId, startIndex, count, sh
     appData.tasks = [...(appData.tasks || []), ...newTasks];
 
     if (subjId === activeSubject && statusEl) {
-      statusEl.textContent = `✅ ${newTasks.length} video (${startIndex}. videodan başlayarak) bugünün programına eklendi!`;
+      statusEl.textContent = `✅ Toplam ${data.totalAvailable} videoluk listeden ${newTasks.length} video (${startIndex}. videodan başlayarak) eklendi!`;
     }
 
     if (shouldSave) saveData();
     return newTasks.length;
   } catch (err) {
     if (subjId === activeSubject && statusEl) {
-      statusEl.textContent = "⚠️ Oynatma listesi çekilemedi. Linkin herkese açık/liste dışı olduğundan emin olun.";
+      statusEl.textContent = `⚠️ Oynatma listesi çekilemedi (${err.message}). Linkin herkese açık olduğundan emin olun.`;
     }
     return 0;
   }
@@ -310,9 +307,6 @@ async function fetchYouTubeMetadata(urlInput) {
   }
 }
 
-// =========================================================================
-// 6. ARAYÜZ RENDER İŞLEMLERİ
-// =========================================================================
 function formatMinutes(totalMins) {
   const mins = Math.max(0, Math.round(totalMins));
   const h = Math.floor(mins / 60);
@@ -322,6 +316,7 @@ function formatMinutes(totalMins) {
 
 function renderTabs() {
   const container = document.getElementById("subject-tabs");
+  if (!container) return;
   container.innerHTML = "";
 
   SUBJECTS.forEach((subj) => {
@@ -459,9 +454,6 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
-// =========================================================================
-// 7. GÖREV EKLEME, İŞARETLEME VE SİLME
-// =========================================================================
 function addTask(title, duration, youtubeUrl = null) {
   const newTask = {
     id: "task_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -490,9 +482,6 @@ function deleteTask(taskId) {
   saveData();
 }
 
-// =========================================================================
-// 8. OLAY DİNLEYİCİLERİ (EVENT LISTENERS)
-// =========================================================================
 document.addEventListener("DOMContentLoaded", () => {
   const authOverlay = document.getElementById("auth-overlay");
   const appContainer = document.getElementById("app-container");
@@ -524,7 +513,6 @@ document.addEventListener("DOMContentLoaded", () => {
     location.reload();
   });
 
-  // Oynatma Listesi (Playlist) Kamp Formu
   document.getElementById("playlist-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const rawUrl = document.getElementById("pl-url-input").value.trim();
@@ -559,7 +547,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Tekil Görev Formu
   const taskInput = document.getElementById("task-input");
   const taskDuration = document.getElementById("task-duration");
 
@@ -610,14 +597,12 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("yt-status-msg").classList.add("hidden");
   });
 
-  // Manuel Gün Bitirme & Sıradaki Videolara Geçiş
   document.getElementById("manual-reset-btn").addEventListener("click", () => {
     if (confirm("Bugün kapatılsın, tamamlanan süreler geçmişe kaydedilsin ve bağlı oynatma listelerinden sıradaki videolar yüklensin mi?")) {
       checkAndPerformMidnightReset(true);
     }
   });
 
-  // Geçmiş Modalı
   const historyModal = document.getElementById("history-modal");
   document.getElementById("open-history-btn").addEventListener("click", () => {
     const historyList = document.getElementById("history-list");
