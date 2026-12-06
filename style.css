@@ -35,7 +35,6 @@ body {
   display: none !important;
 }
 
-/* AUTH OVERLAY */
 .auth-overlay {
   position: fixed;
   inset: 0;
@@ -104,14 +103,12 @@ body {
   margin-bottom: 0 !important;
 }
 
-/* CONTAINER */
 .app-container {
   max-width: 1080px;
   margin: 0 auto;
   padding: 24px 16px 48px;
 }
 
-/* HEADER */
 .top-header {
   display: flex;
   flex-wrap: wrap;
@@ -240,7 +237,6 @@ body {
   transition: width 0.3s ease;
 }
 
-/* TABS */
 .tabs-wrapper {
   display: flex;
   justify-content: space-between;
@@ -307,7 +303,6 @@ body {
   gap: 8px;
 }
 
-/* PLAYLIST AUTO CAMP CARD */
 .playlist-card {
   background: linear-gradient(145deg, #151c28 0%, #111620 100%);
   border: 1px solid #2b384e;
@@ -427,7 +422,6 @@ body {
   color: var(--text-muted);
 }
 
-/* BUTTONS */
 button {
   font-family: inherit;
   cursor: pointer;
@@ -475,7 +469,6 @@ button {
   color: var(--text-primary);
 }
 
-/* ADD TASK CARD */
 .add-task-card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -585,7 +578,6 @@ button {
   color: #34d399;
 }
 
-/* TASK LIST */
 .task-list {
   display: flex;
   flex-direction: column;
@@ -736,7 +728,6 @@ button {
   font-size: 14px;
 }
 
-/* FOOTER */
 .day-summary-footer {
   margin-top: 24px;
   background: var(--bg-card);
@@ -758,7 +749,6 @@ button {
   font-size: 15px;
 }
 
-/* MODAL */
 .modal-overlay {
   position: fixed;
   inset: 0;
