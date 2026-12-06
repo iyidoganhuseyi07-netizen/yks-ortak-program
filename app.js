@@ -4,7 +4,6 @@
 // Sadece ikinizin bileceği giriş şifresi (İsterseniz değiştirebilirsiniz):
 const ROOM_SECRET_CODE = "yks2027";
 
-// Mevcut Firebase Realtime Database yapılandırmanız:
 const firebaseConfig = {
   apiKey: "AIzaSyDTmlcM4dquRIwuGlCKvVRmlAnbOnMzLvI",
   authDomain: "mentorluk-874e0.firebaseapp.com",
@@ -12,7 +11,8 @@ const firebaseConfig = {
   projectId: "mentorluk-874e0",
   storageBucket: "mentorluk-874e0.firebasestorage.app",
   messagingSenderId: "949921027194",
-  appId: "1:949921027194:web:6b8620d383c721f8e297c3"
+  appId: "1:949921027194:web:6b8620d383c721f8e297c3",
+  measurementId: "G-65GB757VCF"
 };
 
 const SUBJECTS = [
