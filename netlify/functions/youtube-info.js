@@ -17,24 +17,6 @@ function decodeHtml(str) {
     .replace(/\u0026/g, "&");
 }
 
-function findPlaylistRenderers(obj, results = []) {
-  if (!obj || typeof obj !== "object") return results;
-  if (obj.playlistVideoRenderer && obj.playlistVideoRenderer.videoId) {
-    results.push(obj.playlistVideoRenderer);
-    return results;
-  }
-  if (obj.playlistPanelVideoRenderer && obj.playlistPanelVideoRenderer.videoId) {
-    results.push(obj.playlistPanelVideoRenderer);
-    return results;
-  }
-  if (Array.isArray(obj)) {
-    for (const item of obj) findPlaylistRenderers(item, results);
-  } else {
-    for (const key of Object.keys(obj)) findPlaylistRenderers(obj[key], results);
-  }
-  return results;
-}
-
 function parseDurationTextToMinutes(text) {
   if (!text) return 30;
   const parts = text.trim().split(":").map(Number);
@@ -87,6 +69,62 @@ function extractBalancedJson(html, marker) {
   return null;
 }
 
+function scanRenderersAndContinuations(obj, videos = [], continuations = []) {
+  if (!obj || typeof obj !== "object") return;
+
+  if (obj.playlistVideoRenderer && obj.playlistVideoRenderer.videoId) {
+    videos.push(obj.playlistVideoRenderer);
+    return;
+  }
+  if (obj.playlistPanelVideoRenderer && obj.playlistPanelVideoRenderer.videoId) {
+    videos.push(obj.playlistPanelVideoRenderer);
+    return;
+  }
+  if (
+    obj.continuationItemRenderer &&
+    obj.continuationItemRenderer.continuationEndpoint &&
+    obj.continuationItemRenderer.continuationEndpoint.continuationCommand &&
+    obj.continuationItemRenderer.continuationEndpoint.continuationCommand.token
+  ) {
+    continuations.push(obj.continuationItemRenderer.continuationEndpoint.continuationCommand.token);
+    return;
+  }
+
+  if (Array.isArray(obj)) {
+    for (const item of obj) scanRenderersAndContinuations(item, videos, continuations);
+  } else {
+    for (const key of Object.keys(obj)) scanRenderersAndContinuations(obj[key], videos, continuations);
+  }
+}
+
+function appendParsedVideos(renderers, allVideos, seenIds) {
+  for (const r of renderers) {
+    if (!r.videoId || seenIds.has(r.videoId)) continue;
+    seenIds.add(r.videoId);
+
+    const title =
+      r.title && r.title.runs && r.title.runs[0]
+        ? r.title.runs[0].text
+        : r.title && r.title.simpleText
+        ? r.title.simpleText
+        : "İsimsiz Video";
+
+    let durationMinutes = 30;
+    if (r.lengthSeconds) {
+      durationMinutes = Math.max(1, Math.round(parseInt(r.lengthSeconds, 10) / 60));
+    } else if (r.lengthText && r.lengthText.simpleText) {
+      durationMinutes = parseDurationTextToMinutes(r.lengthText.simpleText);
+    }
+
+    allVideos.push({
+      index: allVideos.length + 1,
+      videoId: r.videoId,
+      title: decodeHtml(title),
+      durationMinutes
+    });
+  }
+}
+
 exports.handler = async function (event) {
   const params = event.queryStringParameters || {};
 
@@ -94,6 +132,7 @@ exports.handler = async function (event) {
     const listId = params.list.trim();
     const start = Math.max(1, parseInt(params.start || "1", 10));
     const count = Math.min(20, Math.max(1, parseInt(params.count || "2", 10)));
+    const targetNeeded = start - 1 + count;
 
     if (!/^[a-zA-Z0-9_-]+$/.test(listId)) {
       return { statusCode: 400, body: JSON.stringify({ error: "Geçersiz Playlist ID" }) };
@@ -104,79 +143,68 @@ exports.handler = async function (event) {
       const response = await fetch(playlistUrl, { headers: HEADERS });
       const html = await response.text();
 
-      let allVideos = [];
+      const allVideos = [];
       const seenIds = new Set();
+
+      const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+      const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+      const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
+      const clientVersion = clientVerMatch ? clientVerMatch[1] : "2.20241201.00.00";
 
       const jsonStr =
         extractBalancedJson(html, "var ytInitialData =") ||
         extractBalancedJson(html, 'window["ytInitialData"] =');
 
+      let nextTokens = [];
+
       if (jsonStr) {
         try {
           const initialData = JSON.parse(jsonStr);
-          const renderers = findPlaylistRenderers(initialData);
-          for (const r of renderers) {
-            if (!r.videoId || seenIds.has(r.videoId)) continue;
-            seenIds.add(r.videoId);
-
-            const title =
-              r.title && r.title.runs && r.title.runs[0]
-                ? r.title.runs[0].text
-                : r.title && r.title.simpleText
-                ? r.title.simpleText
-                : "İsimsiz Video";
-
-            let durationMinutes = 30;
-            if (r.lengthSeconds) {
-              durationMinutes = Math.max(1, Math.round(parseInt(r.lengthSeconds, 10) / 60));
-            } else if (r.lengthText && r.lengthText.simpleText) {
-              durationMinutes = parseDurationTextToMinutes(r.lengthText.simpleText);
-            }
-
-            allVideos.push({
-              index: allVideos.length + 1,
-              videoId: r.videoId,
-              title: decodeHtml(title),
-              durationMinutes
-            });
-          }
+          const renderers = [];
+          scanRenderersAndContinuations(initialData, renderers, nextTokens);
+          appendParsedVideos(renderers, allVideos, seenIds);
         } catch (parseErr) {}
       }
 
-      if (allVideos.length === 0) {
-        const blockRegex = /"playlistVideoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]*?"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"\}\][\s\S]*?"lengthSeconds":"(\d+)"/g;
-        let m;
-        while ((m = blockRegex.exec(html)) !== null) {
-          if (seenIds.has(m[1])) continue;
-          seenIds.add(m[1]);
-          allVideos.push({
-            index: allVideos.length + 1,
-            videoId: m[1],
-            title: decodeHtml(m[2]),
-            durationMinutes: Math.max(1, Math.round(parseInt(m[3], 10) / 60))
-          });
-        }
-      }
-
-      if (allVideos.length === 0) {
+      let pageLoops = 0;
+      while (allVideos.length < targetNeeded && nextTokens.length > 0 && apiKey && pageLoops < 15) {
+        pageLoops++;
+        const token = nextTokens.shift();
         try {
-          const feedRes = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${listId}`);
-          if (feedRes.ok) {
-            const xml = await feedRes.text();
-            const entryRegex = /<entry>[\s\S]*?<yt:videoId>([^<]+)<\/yt:videoId>[\s\S]*?<title>([^<]+)<\/title>[\s\S]*?<\/entry>/g;
-            let em;
-            while ((em = entryRegex.exec(xml)) !== null) {
-              if (seenIds.has(em[1])) continue;
-              seenIds.add(em[1]);
-              allVideos.push({
-                index: allVideos.length + 1,
-                videoId: em[1],
-                title: decodeHtml(em[2]),
-                durationMinutes: 30
-              });
-            }
+          const browseRes = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${apiKey}`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "User-Agent": HEADERS["User-Agent"],
+              "Accept-Language": HEADERS["Accept-Language"],
+              "X-YouTube-Client-Name": "1",
+              "X-YouTube-Client-Version": clientVersion
+            },
+            body: JSON.stringify({
+              context: {
+                client: {
+                  hl: "tr",
+                  gl: "TR",
+                  clientName: "WEB",
+                  clientVersion: clientVersion
+                }
+              },
+              continuation: token
+            })
+          });
+
+          if (!browseRes.ok) break;
+          const browseJson = await browseRes.json();
+          const moreRenderers = [];
+          const moreTokens = [];
+          scanRenderersAndContinuations(browseJson, moreRenderers, moreTokens);
+          appendParsedVideos(moreRenderers, allVideos, seenIds);
+          if (moreTokens.length > 0) {
+            nextTokens.push(...moreTokens);
           }
-        } catch (feedErr) {}
+        } catch (contErr) {
+          break;
+        }
       }
 
       const sliced = allVideos.slice(start - 1, start - 1 + count);
