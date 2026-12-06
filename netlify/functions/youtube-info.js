@@ -1,6 +1,5 @@
 const HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
   "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
   "Cookie": "CONSENT=YES+cb.20210328-17-p0.en+FX+417"
 };
@@ -32,97 +31,22 @@ function parseDurationTextToMinutes(text) {
   return Math.max(1, Math.round(totalSec / 60));
 }
 
-function extractBalancedJson(html, marker) {
-  const markerIdx = html.indexOf(marker);
-  if (markerIdx === -1) return null;
-  const startIdx = html.indexOf("{", markerIdx + marker.length);
-  if (startIdx === -1) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escapeNext = false;
-
-  for (let i = startIdx; i < html.length; i++) {
-    const ch = html[i];
-    if (escapeNext) {
-      escapeNext = false;
-      continue;
-    }
-    if (ch === "\\") {
-      escapeNext = true;
-      continue;
-    }
-    if (ch === '"') {
-      inString = !inString;
-      continue;
-    }
-    if (!inString) {
-      if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
-          return html.slice(startIdx, i + 1);
-        }
-      }
-    }
-  }
-  return null;
-}
-
-function scanRenderersAndContinuations(obj, videos = [], continuations = []) {
-  if (!obj || typeof obj !== "object") return;
-
-  if (obj.playlistVideoRenderer && obj.playlistVideoRenderer.videoId) {
-    videos.push(obj.playlistVideoRenderer);
-    return;
-  }
+function findPanelVideos(obj, results = []) {
+  if (!obj || typeof obj !== "object") return results;
   if (obj.playlistPanelVideoRenderer && obj.playlistPanelVideoRenderer.videoId) {
-    videos.push(obj.playlistPanelVideoRenderer);
-    return;
+    results.push(obj.playlistPanelVideoRenderer);
+    return results;
   }
-  if (
-    obj.continuationItemRenderer &&
-    obj.continuationItemRenderer.continuationEndpoint &&
-    obj.continuationItemRenderer.continuationEndpoint.continuationCommand &&
-    obj.continuationItemRenderer.continuationEndpoint.continuationCommand.token
-  ) {
-    continuations.push(obj.continuationItemRenderer.continuationEndpoint.continuationCommand.token);
-    return;
+  if (obj.playlistVideoRenderer && obj.playlistVideoRenderer.videoId) {
+    results.push(obj.playlistVideoRenderer);
+    return results;
   }
-
   if (Array.isArray(obj)) {
-    for (const item of obj) scanRenderersAndContinuations(item, videos, continuations);
+    for (const item of obj) findPanelVideos(item, results);
   } else {
-    for (const key of Object.keys(obj)) scanRenderersAndContinuations(obj[key], videos, continuations);
+    for (const key of Object.keys(obj)) findPanelVideos(obj[key], results);
   }
-}
-
-function appendParsedVideos(renderers, allVideos, seenIds) {
-  for (const r of renderers) {
-    if (!r.videoId || seenIds.has(r.videoId)) continue;
-    seenIds.add(r.videoId);
-
-    const title =
-      r.title && r.title.runs && r.title.runs[0]
-        ? r.title.runs[0].text
-        : r.title && r.title.simpleText
-        ? r.title.simpleText
-        : "İsimsiz Video";
-
-    let durationMinutes = 30;
-    if (r.lengthSeconds) {
-      durationMinutes = Math.max(1, Math.round(parseInt(r.lengthSeconds, 10) / 60));
-    } else if (r.lengthText && r.lengthText.simpleText) {
-      durationMinutes = parseDurationTextToMinutes(r.lengthText.simpleText);
-    }
-
-    allVideos.push({
-      index: allVideos.length + 1,
-      videoId: r.videoId,
-      title: decodeHtml(title),
-      durationMinutes
-    });
-  }
+  return results;
 }
 
 exports.handler = async function (event) {
@@ -132,7 +56,6 @@ exports.handler = async function (event) {
     const listId = params.list.trim();
     const start = Math.max(1, parseInt(params.start || "1", 10));
     const count = Math.min(20, Math.max(1, parseInt(params.count || "2", 10)));
-    const targetNeeded = start - 1 + count;
 
     if (!/^[a-zA-Z0-9_-]+$/.test(listId)) {
       return { statusCode: 400, body: JSON.stringify({ error: "Geçersiz Playlist ID" }) };
@@ -140,82 +63,107 @@ exports.handler = async function (event) {
 
     try {
       const playlistUrl = `https://www.youtube.com/playlist?list=${listId}&hl=tr`;
-      const response = await fetch(playlistUrl, { headers: HEADERS });
-      const html = await response.text();
-
-      const allVideos = [];
-      const seenIds = new Set();
+      const pageRes = await fetch(playlistUrl, { headers: HEADERS });
+      const html = await pageRes.text();
 
       const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
       const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
       const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
       const clientVersion = clientVerMatch ? clientVerMatch[1] : "2.20241201.00.00";
 
-      const jsonStr =
-        extractBalancedJson(html, "var ytInitialData =") ||
-        extractBalancedJson(html, 'window["ytInitialData"] =');
+      let collected = [];
 
-      let nextTokens = [];
-
-      if (jsonStr) {
-        try {
-          const initialData = JSON.parse(jsonStr);
-          const renderers = [];
-          scanRenderersAndContinuations(initialData, renderers, nextTokens);
-          appendParsedVideos(renderers, allVideos, seenIds);
-        } catch (parseErr) {}
-      }
-
-      let pageLoops = 0;
-      while (allVideos.length < targetNeeded && nextTokens.length > 0 && apiKey && pageLoops < 15) {
-        pageLoops++;
-        const token = nextTokens.shift();
-        try {
-          const browseRes = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${apiKey}`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "User-Agent": HEADERS["User-Agent"],
-              "Accept-Language": HEADERS["Accept-Language"],
-              "X-YouTube-Client-Name": "1",
-              "X-YouTube-Client-Version": clientVersion
+      if (apiKey) {
+        const nextRes = await fetch(`https://www.youtube.com/youtubei/v1/next?key=${apiKey}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": HEADERS["User-Agent"],
+            "Accept-Language": HEADERS["Accept-Language"],
+            "X-YouTube-Client-Name": "1",
+            "X-YouTube-Client-Version": clientVersion
+          },
+          body: JSON.stringify({
+            context: {
+              client: {
+                hl: "tr",
+                gl: "TR",
+                clientName: "WEB",
+                clientVersion: clientVersion
+              }
             },
-            body: JSON.stringify({
-              context: {
-                client: {
-                  hl: "tr",
-                  gl: "TR",
-                  clientName: "WEB",
-                  clientVersion: clientVersion
-                }
-              },
-              continuation: token
-            })
-          });
+            playlistId: listId,
+            index: start - 1
+          })
+        });
 
-          if (!browseRes.ok) break;
-          const browseJson = await browseRes.json();
-          const moreRenderers = [];
-          const moreTokens = [];
-          scanRenderersAndContinuations(browseJson, moreRenderers, moreTokens);
-          appendParsedVideos(moreRenderers, allVideos, seenIds);
-          if (moreTokens.length > 0) {
-            nextTokens.push(...moreTokens);
+        if (nextRes.ok) {
+          const nextJson = await nextRes.json();
+          const renderers = findPanelVideos(nextJson);
+          const seen = new Set();
+
+          for (const r of renderers) {
+            if (!r.videoId || seen.has(r.videoId)) continue;
+            seen.add(r.videoId);
+
+            const navIndex =
+              r.navigationEndpoint &&
+              r.navigationEndpoint.watchEndpoint &&
+              typeof r.navigationEndpoint.watchEndpoint.index === "number"
+                ? r.navigationEndpoint.watchEndpoint.index + 1
+                : null;
+
+            const title =
+              r.title && r.title.runs && r.title.runs[0]
+                ? r.title.runs[0].text
+                : r.title && r.title.simpleText
+                ? r.title.simpleText
+                : "İsimsiz Video";
+
+            let durationMinutes = 30;
+            if (r.lengthSeconds) {
+              durationMinutes = Math.max(1, Math.round(parseInt(r.lengthSeconds, 10) / 60));
+            } else if (r.lengthText && r.lengthText.simpleText) {
+              durationMinutes = parseDurationTextToMinutes(r.lengthText.simpleText);
+            }
+
+            collected.push({
+              realIndex: navIndex,
+              videoId: r.videoId,
+              title: decodeHtml(title),
+              durationMinutes
+            });
           }
-        } catch (contErr) {
-          break;
         }
       }
 
-      const sliced = allVideos.slice(start - 1, start - 1 + count);
+      let videos = [];
+      if (collected.length > 0) {
+        const exactMatchIdx = collected.findIndex(v => v.realIndex === start);
+        if (exactMatchIdx !== -1) {
+          videos = collected.slice(exactMatchIdx, exactMatchIdx + count).map((v, i) => ({
+            index: start + i,
+            videoId: v.videoId,
+            title: v.title,
+            durationMinutes: v.durationMinutes
+          }));
+        } else if (start === 1) {
+          videos = collected.slice(0, count).map((v, i) => ({
+            index: i + 1,
+            videoId: v.videoId,
+            title: v.title,
+            durationMinutes: v.durationMinutes
+          }));
+        }
+      }
 
       return {
         statusCode: 200,
         headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
         body: JSON.stringify({
           listId,
-          totalAvailable: allVideos.length,
-          videos: sliced
+          totalAvailable: collected.length,
+          videos
         })
       };
     } catch (err) {
